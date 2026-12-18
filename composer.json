@@ -23,10 +23,20 @@
             ]
         }
     },
+    "require": {
+        "php": "^8.4",
+        "laravel/framework": "^13.0",
+        "dragonmantank/cron-expression": "^3.4"
+    },
     "require-dev": {
-        "orchestra/testbench": "^11.0.0",
-        "pestphp/pest": "^4.0",
-        "laravel/pint": "^1.18.3"
+        "laravel/pint": "^1.0",
+        "orchestra/testbench": "^11.0",
+        "pestphp/pest": "^5.0"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Jiannei\\Schedule\\Laravel\\Tests\\": "tests/"
+        }
     },
     "scripts": {
         "test": "vendor/bin/pest",

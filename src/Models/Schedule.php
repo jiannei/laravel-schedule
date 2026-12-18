@@ -9,8 +9,9 @@
  * with this source code in the file LICENSE.
  */
 
-namespace Jiannei\Schedule\Laravel\Repositories\Models;
+namespace Jiannei\Schedule\Laravel\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 class Schedule extends Model
@@ -22,6 +23,9 @@ class Schedule extends Model
     ];
 
     protected $casts = [
+        'parameters' => 'array',
+        'environments' => 'array',
+        'without_overlapping' => 'integer',
         'active' => 'boolean',
         'on_one_server' => 'boolean',
         'in_background' => 'boolean',
@@ -30,14 +34,19 @@ class Schedule extends Model
         'output_email_on_failure' => 'boolean',
     ];
 
+    public function getTable(): string
+    {
+        return $this->table ?? config('schedule.table', 'schedules');
+    }
+
     /**
      * Scope a query to only include active schedule.
      *
-     * @param  \Illuminate\Database\Eloquent\Builder  $query
-     * @return \Illuminate\Database\Eloquent\Builder
+     * @param  Builder  $query
+     * @return Builder
      */
     public function scopeActive($query)
     {
-        return $query->where('active', 1);
+        return $query->where($this->qualifyColumn('active'), true);
     }
 }

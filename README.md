@@ -20,74 +20,103 @@
 
 ## 功能
 
-- 通过 schedules 数据表来管理任务调度
-- 支持开启关闭调度任务
-- 支持通过数据表来更新任务执行间隔
-- 支持 laravel 任务调度时的 timezone、environments、withoutOverlapping、onOneServer、runInBackground、evenInMaintenanceMode、Output（任务输出到文件、邮件）配置
+扩展在 Laravel 解析调度器时读取数据库中的启用任务，和应用代码定义的调度一起运行。你可以通过应用自己的后台或数据脚本维护这些记录。扩展不提供管理界面。
 
-Tips: 使用该扩展只是多了一种可以基于数据表维护任务调度的方式，不会破坏原先 Laravel 定义任务调度的方式，两种方式甚至可以组合使用。
+- 使用 Cron 表达式、时区和运行环境控制任务执行时间。
+- 支持防止任务重叠、单服务器运行、后台执行和维护模式运行。
+- 支持将输出写入日志或发送邮件。
+- 校验每条任务配置。无效记录会被跳过，日志中包含任务 ID 和失败原因。
 
-## 安装和配置
+## 安装
 
-- 安装
-
-```shell
-$ composer require jiannei/laravel-schedule -vvv
-```
-
-- 发布服务
+需要 PHP 8.4 或以上的 8.x 版本以及 Laravel 13。以下步骤适用于全新安装。
 
 ```shell
-$ php artisan vendor:publish --provider="Jiannei\Schedule\Laravel\Providers\LaravelServiceProvider"
+composer require jiannei/laravel-schedule
+php artisan vendor:publish --provider="Jiannei\Schedule\Laravel\Providers\LaravelServiceProvider"
 ```
 
-- 执行迁移
+可在发布后的 `config/schedule.php` 中设置表名、模型和输出目录。应用已注册的 Artisan 命令可以直接通过数据库调度。
+
+```php
+return [
+    'table' => 'schedules',
+    'model' => \Jiannei\Schedule\Laravel\Models\Schedule::class,
+    'output' => ['path' => storage_path('logs')],
+];
+```
+
+如果要自定义表名，请在运行迁移前修改 `table`。使用配置缓存的应用应在修改配置后重建缓存。
 
 ```shell
 php artisan migrate
 ```
 
-## 使用
+## 添加任务
 
-为了能够更容易地集成到各种项目中，该扩展包并未直接提供一个 web 界面来维护 schedules 数据表，你可以按你的方式把 schedules 的配置维护进去就好。
+假设应用已注册签名为 `github:trending {--since=}` 的命令。下面的任务只在生产环境运行，每天上海时间 23:59 获取每周趋势。
 
-举例说明项目中的使用方式：
+```php
+use Jiannei\Schedule\Laravel\Models\Schedule;
 
-- 维护应用程序中的 schedule 调度配置到 schedules 数据表
-
-```sql
-INSERT INTO `schedules` (`id`, `description`, `command`, `parameters`, `expression`, `active`, `timezone`, `environments`, `without_overlapping`, `on_one_server`, `in_background`, `in_maintenance_mode`, `output_file_path`, `output_append`, `output_email`, `output_email_on_failure`, `created_at`, `updated_at`) VALUES (1, '爬取 Github daily 趋势', 'github:trending', NULL, '*/10 * * * *', 1, 'Asia/Shanghai', NULL, 0, 0, 1, 1, 'github_trending.log', 1, NULL, 0, NULL, NULL);
-INSERT INTO `schedules` (`id`, `description`, `command`, `parameters`, `expression`, `active`, `timezone`, `environments`, `without_overlapping`, `on_one_server`, `in_background`, `in_maintenance_mode`, `output_file_path`, `output_append`, `output_email`, `output_email_on_failure`, `created_at`, `updated_at`) VALUES (2, '爬取 Github weekly 趋势', 'github:trending', '--since=weekly', '59 23 * * *', 1, 'Asia/Shanghai', NULL, 0, 0, 1, 1, 'github_trending.log', 1, NULL, 0, NULL, NULL);
-INSERT INTO `schedules` (`id`, `description`, `command`, `parameters`, `expression`, `active`, `timezone`, `environments`, `without_overlapping`, `on_one_server`, `in_background`, `in_maintenance_mode`, `output_file_path`, `output_append`, `output_email`, `output_email_on_failure`, `created_at`, `updated_at`) VALUES (3, '爬取 Github monthly 趋势', 'github:trending', '--since=monthly', '59 23 * * *', 1, 'Asia/Shanghai', NULL, 0, 0, 1, 1, 'github_trending.log', 1, NULL, 0, NULL, NULL);
+Schedule::create([
+    'description' => '获取 GitHub 每周趋势',
+    'command' => 'github:trending',
+    'parameters' => ['--since=weekly'],
+    'expression' => '59 23 * * *',
+    'timezone' => 'Asia/Shanghai',
+    'environments' => ['production'],
+    'active' => true,
+    'without_overlapping' => 30,
+    'output_file_path' => 'github_trending.log',
+    'output_append' => true,
+]);
 ```
 
-> 说明：
-> - command，应用程序中已经定义并且需要自动调度的 command
-> - parameters，对应 command 执行时指定的参数
-> - expression，执行时间间隔，cron 表达式
-> - active，0 开启，1 关闭
-> - output_file_path，指定 command 的输出的文件路径
-> - output_append，command 输出到文件时是否进行追加
-> - output_email，command 输出发送邮件
-> - output_email_on_failure，只在 command 执行失败时发送输出到邮件
-> - 其他参数均可以在 laravel schedule 文档中找到相应的函数说明：https://laravel.com/docs/8.x/scheduling#introduction
+使用 `php artisan schedule:list` 检查任务。服务器需要每分钟触发一次 Laravel 调度器。已有该配置的项目无需重复添加。以下为 crontab 示例，请替换项目目录。
 
-- 通过`php artisan schedule:list`检验是否配置成功
+```cron
+* * * * * cd /path/to/project && php artisan schedule:run >> /dev/null 2>&1
+```
+
+修改数据库记录后，下次启动的 `schedule:run` 会读取新配置。在写入任务的表单中，也可使用 `required|cron_expression` 校验执行时间。
+
+## 字段说明
+
+| 字段 | 规则 |
+| --- | --- |
+| `active` | `1` 启用，`0` 停用，默认停用 |
+| `command` | 应用已注册的 Artisan 命令名称，不包含参数 |
+| `parameters` | JSON 字符串数组，每一项为一个参数或选项，必须符合命令签名。无参数时使用 SQL `NULL` 或 `[]` |
+| `expression` | 必须能算出下次执行时间的 Cron 表达式 |
+| `timezone` | 有效的时区标识，例如 `Asia/Shanghai` |
+| `environments` | JSON 字符串数组，例如 `["production","staging"]`。SQL `NULL` 或 `[]` 表示不限环境 |
+| `without_overlapping` | 互斥锁有效分钟数，`0` 表示关闭防重叠 |
+| `on_one_server` | 仅在一台服务器执行，多台服务器需共享支持原子锁的缓存 |
+| `in_background` | 后台运行 |
+| `in_maintenance_mode` | 维护模式下仍然运行 |
+| `output_file_path` | 输出目录下的单个 `.log` 文件名，可用英文字母、数字、下划线、短横线和非首位的点。禁止目录和符号链接 |
+| `output_append` | 为真时追加写入，默认覆盖 |
+| `output_email` | 接收输出的单个邮箱地址，需要配置 Laravel 邮件服务 |
+| `output_email_on_failure` | 为真时仅在失败时发送邮件 |
+
+仅授权可信人员维护调度表和输出目录。命令参数可能显示在进程列表和调度输出中，请勿传入密钥。应用应限制可用的业务参数和邮件收件人。
+
+## 接口变化
+
+- 迁移模板使用 JSON 类型的 `parameters`。不再解析旧版参数字符串，也不会自动转换旧表。直接写数据库时使用 `["--since=weekly"]`，通过 Eloquent 写入时传 PHP 数组。
+- 扩展提供的 `Commands\Command` 基类使用 Artisan 的 `$signature` 和 `$description`，不再读取 `schedule.enum`。
+- 基类的 `exec()` 接收可执行文件及参数组成的数组，例如 `$this->exec([PHP_BINARY, '--version'])`。不再解析 Shell 语法。
+
+## 本地测试
+
+测试使用 Pest、Orchestra Testbench 和 SQLite 内存数据库，需要启用 `pdo_sqlite`。
 
 ```shell
-+------------------------------------------------------------------------+--------------+--------------------------+----------------------------+
-| Command                                                                | Interval     | Description              | Next Due                   |
-+------------------------------------------------------------------------+--------------+--------------------------+----------------------------+
-| '/www/server/php/80/bin/php' 'artisan' github:trending                 | */10 * * * * | 爬取 Github daily 趋势   | 2021-06-22 21:40:00 +08:00 |
-| '/www/server/php/80/bin/php' 'artisan' github:trending --since=weekly  | 59 23 * * *  | 爬取 Github weekly 趋势  | 2021-06-22 23:59:00 +08:00 |
-| '/www/server/php/80/bin/php' 'artisan' github:trending --since=monthly | 59 23 * * *  | 爬取 Github monthly 趋势 | 2021-06-22 23:59:00 +08:00 |
-+------------------------------------------------------------------------+--------------+--------------------------+----------------------------+
+composer install
+composer test
 ```
-
-- 重启应用程序中的 `php artisan schedule:run`
-
-以上，基于 schedules 数据表来管理调度任务就完成了。
 
 ## 协议
 
-MIT 许可证（MIT）。有关更多信息，请参见[协议文件](LICENSE)。
+[MIT](LICENSE)

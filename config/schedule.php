@@ -1,5 +1,7 @@
 <?php
 
+use Jiannei\Schedule\Laravel\Models\Schedule;
+
 /*
  * This file is part of the jiannei/laravel-schedule.
  *
@@ -12,7 +14,7 @@
 return [
     'table' => 'schedules',
 
-    'model' => \Jiannei\Schedule\Laravel\Repositories\Models\Schedule::class,
+    'model' => Schedule::class,
 
     'output' => [
         'path' => storage_path('logs'),

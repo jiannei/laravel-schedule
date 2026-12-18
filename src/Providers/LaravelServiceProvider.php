@@ -12,18 +12,16 @@
 namespace Jiannei\Schedule\Laravel\Providers;
 
 use Cron\CronExpression;
-use Illuminate\Console\Events\ScheduledTaskFailed;
-use Illuminate\Console\Events\ScheduledTaskFinished;
-use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
-use Jiannei\Schedule\Laravel\Listeners\ScheduledTaskFailedListener;
-use Jiannei\Schedule\Laravel\Listeners\ScheduledTaskFinishedListener;
-use Jiannei\Schedule\Laravel\Listeners\ScheduledTaskStartingListener;
+use InvalidArgumentException;
+use Jiannei\Schedule\Laravel\ScheduleRegistrar;
+use RuntimeException;
 
 class LaravelServiceProvider extends ServiceProvider
 {
@@ -36,25 +34,27 @@ class LaravelServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->setupMigration();
 
-            $this->listenEvents();
-
-            $this->app->resolving(Schedule::class, function ($schedule) {
+            $this->callAfterResolving(Schedule::class, function ($schedule) {
                 $this->schedule($schedule);
             });
         }
     }
 
-    protected function listenEvents(): void
-    {
-        $this->app['events']->listen(ScheduledTaskStarting::class, ScheduledTaskStartingListener::class);
-        $this->app['events']->listen(ScheduledTaskFinished::class, ScheduledTaskFinishedListener::class);
-        $this->app['events']->listen(ScheduledTaskFailed::class, ScheduledTaskFailedListener::class);
-    }
-
     protected function extendValidationRules(): void
     {
-        Validator::extend('cron_expression', function ($attribute, $value, $parameters, $validator) {
-            return CronExpression::isValidExpression($value);
+        Validator::extend('cron_expression', static function ($attribute, $value): bool {
+            if (! is_string($value)) {
+                return false;
+            }
+
+            try {
+                // schedule:list needs a real next occurrence, even for syntactically valid dates.
+                (new CronExpression($value))->getNextRunDate();
+
+                return true;
+            } catch (InvalidArgumentException|RuntimeException) {
+                return false;
+            }
         });
     }
 
@@ -76,67 +76,31 @@ class LaravelServiceProvider extends ServiceProvider
         ], 'migrations');
     }
 
-    /**
-     * Prepare schedule from tasks.
-     */
     protected function schedule(Schedule $schedule): void
     {
-        $commands = app(\Illuminate\Contracts\Console\Kernel::class)->all();
+        $model = $this->app->make(Config::get('schedule.model'));
 
         try {
-            $schedules = app(Config::get('schedule.model'))->active()->get();
+            if (! $model->getConnection()->getSchemaBuilder()->hasTable($model->getTable())) {
+                Log::warning('Schedule table not found. Run the migration.', ['table' => $model->getTable()]);
+
+                return;
+            }
+
+            $tasks = $model->active()->get();
         } catch (QueryException $exception) {
-            $schedules = collect();
+            Log::error('Failed to load scheduled tasks.', ['exception' => $exception]);
+
+            return;
         }
 
-        $schedules->each(function ($item) use ($schedule, $commands) {
-            $event = $schedule->command($item->command.' '.$item->parameters);
-            $event->cron($item->expression)
-                ->name($item->description)
-                ->timezone($item->timezone);
+        if ($tasks->isEmpty()) {
+            return;
+        }
 
-            $callbacks = ['skip', 'when', 'before', 'after', 'onSuccess', 'onFailure'];
-            foreach ($callbacks as $callback) {
-                if (isset($commands[$item->command]) && method_exists($commands[$item->command], $callback)) {
-                    $event->$callback($commands[$item->command]->$callback($event, $item));
-                }
-            }
-
-            if ($item->environments) {
-                $event->environments($item->environments);
-            }
-
-            if ($item->without_overlapping) {
-                $event->withoutOverlapping($item->without_overlapping);
-            }
-
-            if ($item->on_one_server) {
-                $event->onOneServer();
-            }
-
-            if ($item->in_background) {
-                $event->runInBackground();
-            }
-
-            if ($item->in_maintenance_mode) {
-                $event->evenInMaintenanceMode();
-            }
-
-            if ($item->output_file_path) {
-                if ($item->output_append) {
-                    $event->appendOutputTo(Config::get('schedule.output.path').Str::start($item->output_file_path, DIRECTORY_SEPARATOR));
-                } else {
-                    $event->sendOutputTo(Config::get('schedule.output.path').Str::start($item->output_file_path, DIRECTORY_SEPARATOR));
-                }
-            }
-
-            if ($item->output_email) {
-                if ($item->output_email_on_failure) {
-                    $event->emailOutputOnFailure($item->output_email);
-                } else {
-                    $event->emailOutputTo($item->output_email);
-                }
-            }
-        });
+        $registrar = new ScheduleRegistrar($this->app->make(Kernel::class)->all());
+        foreach ($tasks as $task) {
+            $registrar->register($schedule, $task);
+        }
     }
 }

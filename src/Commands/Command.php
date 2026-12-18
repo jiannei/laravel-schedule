@@ -12,7 +12,7 @@
 namespace Jiannei\Schedule\Laravel\Commands;
 
 use Illuminate\Console\Command as IlluminateCommand;
-use Illuminate\Support\Facades\Config;
+use Illuminate\Foundation\Bus\PendingDispatch;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Process\Process;
 
@@ -20,10 +20,6 @@ abstract class Command extends IlluminateCommand
 {
     public function __construct()
     {
-        $scheduleEnum = Config::get('schedule.enum');
-
-        $this->description = $scheduleEnum::fromValue($this->name)->description;
-
         parent::__construct();
 
         $this->defineGlobalOptions();
@@ -49,7 +45,7 @@ abstract class Command extends IlluminateCommand
      * 调度 Job.
      *
      * @param  mixed  $job
-     * @return \Laravel\Lumen\Bus\PendingDispatch|mixed
+     * @return PendingDispatch
      */
     protected function dispatch($job)
     {
@@ -67,11 +63,11 @@ abstract class Command extends IlluminateCommand
     }
 
     /**
-     * 执行 shell 命令.
+     * @param  non-empty-list<string>  $command  Executable followed by its arguments.
      */
-    protected function exec(string $command): ?int
+    protected function exec(array $command): ?int
     {
-        return Process::fromShellCommandline($command)
+        return (new Process($command))
             ->setTty($this->isTtySupported())
             ->setWorkingDirectory(base_path())
             ->setTimeout(null)
