@@ -1,5 +1,14 @@
 <?php
 
+/*
+ * This file is part of the jiannei/laravel-schedule.
+ *
+ * (c) jiannei <longjian.huang@foxmail.com>
+ *
+ * This source file is subject to the MIT license that is bundled
+ * with this source code in the file LICENSE.
+ */
+
 namespace Jiannei\Schedule\Laravel;
 
 use Illuminate\Console\Application;
@@ -18,7 +27,9 @@ use Throwable;
 final class ScheduleRegistrar
 {
     /** @param array<string, Command> $commands */
-    public function __construct(private readonly array $commands) {}
+    public function __construct(private readonly array $commands)
+    {
+    }
 
     public function register(Schedule $schedule, Model $task): void
     {
