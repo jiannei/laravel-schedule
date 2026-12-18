@@ -29,7 +29,7 @@
 
 ## 安装
 
-需要 PHP 8.4 或以上的 8.x 版本以及 Laravel 13。以下步骤适用于全新安装。
+需要 PHP 8.4 或更高的 8.x 版本，以及 Laravel 13.48.0 或更高的 13.x 版本。以下步骤适用于全新安装。
 
 ```shell
 composer require jiannei/laravel-schedule

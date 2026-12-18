@@ -25,13 +25,13 @@
     },
     "require": {
         "php": "^8.4",
-        "laravel/framework": "^13.0",
-        "dragonmantank/cron-expression": "^3.4"
+        "laravel/framework": "^13.48.0",
+        "dragonmantank/cron-expression": "^3.6.1"
     },
     "require-dev": {
-        "laravel/pint": "^1.0",
-        "orchestra/testbench": "^11.0",
-        "pestphp/pest": "^5.0"
+        "laravel/pint": "^1.33.0",
+        "orchestra/testbench": "^11.4.1",
+        "pestphp/pest": "^5.4.0"
     },
     "autoload-dev": {
         "psr-4": {
